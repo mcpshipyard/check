@@ -58,6 +58,16 @@ npx -y github:mcpshipyard/check scan https://your-server.example.com/mcp
 
 The scan is unauthenticated unless you pass `--header`, and it calls no tools unless you run `eval`.
 
+## MCP server
+
+The same checks as tools your agent can call. The hosted server needs no install: add `https://mcpshipyard.com/api/mcp` to any client that supports remote servers.
+
+To run it locally over stdio (adds `check_listings`, `diff_tools` and `run_evals`, and can reach servers on your own network):
+
+```bash
+claude mcp add shipyard -- npx -y -p github:mcpshipyard/check mcpshipyard-mcp
+```
+
 ## Limits
 
 A clean scan is not an approval: Anthropic and OpenAI review listings themselves. The security checks are heuristics. Servers that keep their tools behind sign-in can only be checked from outside until you pass a header. Rules, severities and sources are listed at [mcpshipyard.com/rules](https://mcpshipyard.com/rules).
