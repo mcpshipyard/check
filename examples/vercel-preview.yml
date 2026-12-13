@@ -1,0 +1,25 @@
+# Checks the MCP endpoint of every Vercel preview deployment and comments on the pull request.
+name: MCP Shipyard check
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  mcp-check:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    runs-on: ubuntu-latest
+    steps:
+      # Only needed when the baseline file lives in the repo.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: mcpshipyard/check@v1
+        with:
+          url: ${{ github.event.deployment_status.environment_url }}/mcp
+          baseline: tools.json        # made with: npx -y github:mcpshipyard/check snapshot <prod-url> > tools.json
+          fail-on: blocker
+          # For Vercel Deployment Protection, pass the automation bypass secret:
+          header: "x-vercel-protection-bypass: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}"

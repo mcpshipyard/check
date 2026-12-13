@@ -1,0 +1,165 @@
+name: MCP Shipyard check
+description: Scan a remote MCP server (for example a preview deploy), diff its tools against a baseline, and report in the job summary and on the pull request.
+author: MCP Shipyard
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  mode:
+    description: "scan (default) runs the scan and tool diff. selection runs the tool-selection gate: a Claude Haiku-class model picks tools for your prompts and the check fails if your server's share falls below min-share or drops more than max-drop against the baseline."
+    required: false
+    default: scan
+  url:
+    description: MCP endpoint to check, for example https://my-preview.vercel.app/mcp
+    required: true
+  baseline:
+    description: "scan mode: path to a tools.json made with `shipyard snapshot` (enables the tool diff). selection mode: path to a selection.json made with `shipyard selection --snapshot` (enables the max-drop gate; a missing file is skipped with a note)."
+    required: false
+    default: ""
+  fail-on:
+    description: Fail the job on failing findings at this severity or worse (blocker or major). Empty = never fail on findings.
+    required: false
+    default: ""
+  header:
+    description: "Optional request header (Name: value) for protected previews, for example a Vercel bypass header. Pass it from a secret."
+    required: false
+    default: ""
+  prompts:
+    description: "selection mode: path to the prompts file (JSON array of strings or {text, kind}; kinds owned, ambiguous, negative, competitor)."
+    required: false
+    default: ""
+  competitors:
+    description: "selection mode: competitor MCP endpoints, one URL per line. Share is measured against these."
+    required: false
+    default: ""
+  min-share:
+    description: "selection mode: fail when the server's share of contested prompts is below this (0 to 1)."
+    required: false
+    default: "0.8"
+  max-drop:
+    description: "selection mode: fail when share drops more than this (0 to 1, absolute) versus the baseline."
+    required: false
+    default: "0.05"
+  trials:
+    description: "selection mode: model trials per prompt. More trials, steadier share."
+    required: false
+    default: "3"
+  max-cost:
+    description: "selection mode: stop spending on model calls at this many USD."
+    required: false
+    default: "0.5"
+  anthropic-api-key:
+    description: "selection mode: Anthropic API key (pass from a secret). Selection runs a real model."
+    required: false
+    default: ""
+  comment:
+    description: Post or update a pull request comment (needs pull-requests write permission).
+    required: false
+    default: "true"
+  pr-number:
+    description: Pull request number. Detected from the event or from the commit when empty.
+    required: false
+    default: ""
+  github-token:
+    description: Token used by gh to comment.
+    required: false
+    default: ${{ github.token }}
+  version:
+    description: "bundled (default) runs the CLI shipped with this action release. Or an npm version or tag of mcpshipyard to run instead."
+    required: false
+    default: bundled
+outputs:
+  exit-code:
+    description: Exit code of the scan (0 = pass).
+    value: ${{ steps.scan.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - id: scan
+      shell: bash
+      env:
+        IN_URL: ${{ inputs.url }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        IN_HEADER: ${{ inputs.header }}
+        IN_VERSION: ${{ inputs.version }}
+        IN_MODE: ${{ inputs.mode }}
+        IN_PROMPTS: ${{ inputs.prompts }}
+        IN_COMPETITORS: ${{ inputs.competitors }}
+        IN_MIN_SHARE: ${{ inputs.min-share }}
+        IN_MAX_DROP: ${{ inputs.max-drop }}
+        IN_TRIALS: ${{ inputs.trials }}
+        IN_MAX_COST: ${{ inputs.max-cost }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+      run: |
+        case "$IN_MODE" in
+          scan|selection) ;;
+          *) echo "::error::mode must be scan or selection, got '$IN_MODE'"; exit 2 ;;
+        esac
+        if [ "$IN_MODE" = "selection" ]; then
+          if [ -z "$IN_PROMPTS" ]; then echo "::error::selection mode needs the prompts input"; exit 2; fi
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "::error::selection mode needs the anthropic-api-key input"; exit 2; fi
+          args=(selection "$IN_URL" --prompts "$IN_PROMPTS" --markdown --min-share "$IN_MIN_SHARE" --max-drop "$IN_MAX_DROP" --trials "$IN_TRIALS" --max-cost "$IN_MAX_COST")
+          while IFS= read -r c; do [ -n "$c" ] && args+=(--competitor "$c"); done <<< "$IN_COMPETITORS"
+          if [ -n "$IN_BASELINE" ]; then
+            if [ -f "$IN_BASELINE" ]; then args+=(--baseline "$IN_BASELINE"); else echo "::warning::selection baseline $IN_BASELINE not found; running without the max-drop gate"; fi
+          fi
+        else
+          args=(scan "$IN_URL" --markdown)
+          [ -n "$IN_BASELINE" ] && args+=(--baseline "$IN_BASELINE")
+          [ -n "$IN_FAIL_ON" ] && args+=(--fail-on "$IN_FAIL_ON")
+        fi
+        [ -n "$IN_HEADER" ] && args+=(--header "$IN_HEADER")
+        report="$RUNNER_TEMP/shipyard-report.md"
+        set +e
+        # The action repo ships the built CLI (cli.mjs) next to this file, so no npm install is needed.
+        # Set version to an npm version to run that release instead.
+        if [ "$IN_VERSION" = "bundled" ] && [ -f "$GITHUB_ACTION_PATH/cli.mjs" ]; then
+          node "$GITHUB_ACTION_PATH/cli.mjs" "${args[@]}" > "$report" 2> "$RUNNER_TEMP/shipyard-err.txt"
+        else
+          npx -y "mcpshipyard@${IN_VERSION/bundled/latest}" "${args[@]}" > "$report" 2> "$RUNNER_TEMP/shipyard-err.txt"
+        fi
+        code=$?
+        set -e
+        if [ ! -s "$report" ]; then
+          { echo "## MCP Shipyard check"; echo; echo "The $IN_MODE run did not produce a report."; echo; echo '```'; cat "$RUNNER_TEMP/shipyard-err.txt"; echo '```'; } > "$report"
+        fi
+        cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+    - name: Comment on the pull request
+      if: inputs.comment == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPORT: ${{ steps.scan.outputs.report }}
+        PR_IN: ${{ inputs.pr-number }}
+        PR_EVENT: ${{ github.event.pull_request.number }}
+        SHA: ${{ github.event.deployment.sha || github.sha }}
+        REPO: ${{ github.repository }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        pr="${PR_IN:-$PR_EVENT}"
+        if [ -z "$pr" ]; then
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty' 2>/dev/null || true)
+        fi
+        if [ -z "$pr" ]; then echo "No pull request found for $SHA; skipping comment."; exit 0; fi
+        # Scan and selection keep separate comments so one does not overwrite the other.
+        if [ "$MODE" = "selection" ]; then marker='<!-- mcp-shipyard-selection -->'; else marker='<!-- mcp-shipyard-check -->'; fi
+        body="$RUNNER_TEMP/shipyard-comment.md"
+        { echo "$marker"; cat "$REPORT"; } > "$body"
+        id=$(gh api "repos/$REPO/issues/$pr/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$body" > /dev/null
+        else
+          gh pr comment "$pr" --repo "$REPO" --body-file "$body"
+        fi
+    - name: Fail on exit code
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        if [ "$CODE" != "0" ]; then echo "::error::MCP Shipyard check failed (exit $CODE). See the job summary."; exit "$CODE"; fi

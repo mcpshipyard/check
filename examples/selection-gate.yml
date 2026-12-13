@@ -1,0 +1,33 @@
+# Does a model still pick our tools after this change? Runs the selection gate on every Vercel preview.
+# One-time setup: snapshot a baseline from production and commit it with the prompts file:
+#   npx -y github:mcpshipyard/check selection https://mcp.example.com/mcp --prompts selection-prompts.json \
+#     --competitor https://mcp.competitor.com/mcp --snapshot --baseline selection.json
+name: MCP Shipyard selection gate
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  selection:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Preview'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: mcpshipyard/check@v1
+        with:
+          mode: selection
+          url: ${{ github.event.deployment_status.environment_url }}/mcp
+          prompts: selection-prompts.json    # JSON array of strings or {"text": "...", "kind": "owned|ambiguous|negative|competitor"}
+          competitors: |
+            https://mcp.competitor.com/mcp
+          baseline: selection.json
+          min-share: "0.8"                   # fail below 80% of contested prompts
+          max-drop: "0.05"                   # fail if share drops more than 5 points vs the baseline
+          trials: "3"
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          header: "x-vercel-protection-bypass: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}"

@@ -1,0 +1,38 @@
+{
+  "name": "mcpshipyard",
+  "version": "0.1.0",
+  "description": "Scan a remote MCP server for what Claude, ChatGPT, Grok Build and VS Code reject, diff its tools, and gate pull requests.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "mcpshipyard": "cli.mjs",
+    "shipyard": "cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "README.md",
+    "LICENSE",
+    "action.yml"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "homepage": "https://mcpshipyard.com/docs/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mcpshipyard/check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mcpshipyard/check/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "claude",
+    "chatgpt",
+    "oauth",
+    "ci",
+    "lint"
+  ]
+}

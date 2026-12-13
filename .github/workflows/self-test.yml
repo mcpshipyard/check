@@ -1,0 +1,28 @@
+name: Self test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run this action against the MCP Shipyard server
+        uses: ./
+        with:
+          url: https://mcpshipyard.com/api/mcp
+          fail-on: blocker
+          comment: "false"
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: CLI scan, JSON output parses
+        run: node cli.mjs scan https://mcpshipyard.com/api/mcp --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);console.log('overall',r.rules.scores.overall,'tools',r.probe.tools.length)})"
