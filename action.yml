@@ -1,5 +1,5 @@
 name: MCP Shipyard check
-description: Scan a remote MCP server (for example a preview deploy), diff its tools against a baseline, and report in the job summary and on the pull request.
+description: Scan a remote MCP server for what Claude and ChatGPT directory review rejects, and diff its tools on every PR.
 author: MCP Shipyard
 branding:
   icon: check-circle
