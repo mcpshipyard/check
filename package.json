@@ -1,15 +1,17 @@
 {
   "name": "mcpshipyard",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Scan a remote MCP server for what Claude, ChatGPT, Grok Build and VS Code reject, diff its tools, and gate pull requests.",
   "license": "MIT",
   "type": "module",
   "bin": {
     "mcpshipyard": "cli.mjs",
-    "shipyard": "cli.mjs"
+    "shipyard": "cli.mjs",
+    "mcpshipyard-mcp": "mcp.mjs"
   },
   "files": [
     "cli.mjs",
+    "mcp.mjs",
     "README.md",
     "LICENSE",
     "action.yml"
